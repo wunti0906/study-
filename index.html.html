@@ -1,0 +1,1955 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PDF 選擇題題庫複習系統</title>
+  <!-- 載入 Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- 載入 PDF.js CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <!-- Google Fonts: Inter 與 Noto Sans TC -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Noto Sans TC"', 'Inter', 'system-ui', 'sans-serif'],
+          },
+          colors: {
+            paper: '#FAF9F5',
+            card: '#FFFFFF',
+          }
+        },
+      },
+    };
+  </script>
+  <style>
+    body {
+      font-family: 'Noto Sans TC', 'Inter', system-ui, sans-serif;
+      background-color: #FAF9F5;
+      color: #1E293B;
+    }
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.45);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(100, 116, 139, 0.7);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+  <!-- 頂部浮動訊息通知區（完全取代 alert / confirm） -->
+  <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full px-4 sm:px-0 pointer-events-none"></div>
+
+  <!-- 頂部導覽列 -->
+  <header class="sticky top-0 z-30 bg-[#FAF9F5]/95 backdrop-blur border-b border-stone-200/90">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="flex flex-wrap items-center justify-between gap-3 py-3.5">
+        <!-- 系統標題與統計 -->
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-teal-700 text-white flex items-center justify-center shadow-sm shrink-0">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+            </svg>
+          </div>
+          <div>
+            <h1 class="text-lg sm:text-xl font-bold tracking-tight text-slate-900">
+              PDF 選擇題題庫複習系統
+            </h1>
+            <p class="text-xs text-slate-500" id="header-stats">
+              載入題庫中...
+            </p>
+          </div>
+        </div>
+
+        <!-- 四大核心分頁切換 -->
+        <nav class="flex items-center gap-1.5 bg-stone-200/75 p-1 rounded-xl w-full lg:w-auto overflow-x-auto" aria-label="主要功能分頁">
+          <button type="button" data-tab="all" class="nav-tab flex-1 lg:flex-none px-3.5 py-2 rounded-lg text-sm font-medium transition whitespace-nowrap">
+            ① 查看所有題目
+          </button>
+          <button type="button" data-tab="quiz" class="nav-tab flex-1 lg:flex-none px-3.5 py-2 rounded-lg text-sm font-medium transition whitespace-nowrap">
+            ② 隨機 10 題練習
+          </button>
+          <button type="button" data-tab="wrong" class="nav-tab flex-1 lg:flex-none px-3.5 py-2 rounded-lg text-sm font-medium transition whitespace-nowrap flex items-center justify-center gap-1.5">
+            <span>③ 錯題本與星號重點</span>
+            <span id="wrong-star-badge" class="px-1.5 py-0.5 text-xs rounded-full bg-rose-100 text-rose-700 font-semibold">0</span>
+          </button>
+          <button type="button" data-tab="import" class="nav-tab flex-1 lg:flex-none px-3.5 py-2 rounded-lg text-sm font-medium transition whitespace-nowrap">
+            ④ 匯入 PDF / 管理題庫
+          </button>
+        </nav>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主內容區 -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+    <!-- ==================== 分頁 ①：查看所有題目（全題庫模式） ==================== -->
+    <section id="view-all" class="mode-view space-y-5">
+      <!-- 示範題庫提示條（若目前包含示範題庫時顯示） -->
+      <div id="demo-banner" class="hidden bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div class="text-xs sm:text-sm text-amber-900">
+          <span class="font-semibold">提示：</span>目前畫面顯示的是「預設示範選擇題庫」，方便您先預覽閱讀與測驗介面。您可隨時上傳自己的 PDF 考卷，或一鍵清空示範題目。
+        </div>
+        <div class="flex items-center gap-2">
+          <button type="button" id="btn-banner-go-import" class="px-3 py-1.5 rounded-lg bg-teal-700 text-white text-xs font-medium hover:bg-teal-800 transition">
+            上傳我的 PDF
+          </button>
+          <button type="button" id="btn-banner-clear-demo" class="px-3 py-1.5 rounded-lg bg-white border border-amber-300 text-amber-900 text-xs font-medium hover:bg-amber-100 transition">
+            一鍵清空示範題庫
+          </button>
+        </div>
+      </div>
+
+      <!-- 篩選與背誦控制列 -->
+      <div class="bg-white rounded-2xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-4">
+        <div class="flex flex-col md:flex-row gap-3">
+          <!-- 關鍵字搜尋 -->
+          <div class="relative flex-1">
+            <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 104.5 4.5a7.5 7.5 0 0012.15 12.15z" />
+            </svg>
+            <input type="text" id="search-input" placeholder="搜尋原始題號、題幹文字、選項 (A)(B)(C)(D) 或詳解..." class="w-full pl-10 pr-4 py-2.5 rounded-xl bg-stone-50 border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600 focus:bg-white transition" />
+          </div>
+
+          <!-- 依來源 PDF 篩選 -->
+          <select id="filter-source" class="px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600">
+            <option value="ALL">全部來源 PDF</option>
+          </select>
+
+          <!-- 依狀態篩選 -->
+          <select id="filter-status" class="px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600">
+            <option value="ALL">顯示全部題目</option>
+            <option value="STAR">僅看星號重點題</option>
+            <option value="WRONG">僅看錯題本題目</option>
+          </select>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-stone-100">
+          <div class="text-sm text-slate-600" id="all-questions-count">
+            共 0 題選擇題（依原始題號排序）
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <!-- 背誦遮罩模式一鍵切換 -->
+            <button type="button" id="btn-toggle-all-answers" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium bg-teal-50 text-teal-800 border border-teal-200 hover:bg-teal-100 transition">
+              顯示所有答案與詳解
+            </button>
+            <button type="button" id="btn-quick-start-10" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-medium bg-teal-700 text-white hover:bg-teal-800 transition shadow-sm">
+              立即隨機抽 10 題練習
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 選擇題列表容器 -->
+      <div id="all-questions-list" class="space-y-4"></div>
+    </section>
+
+    <!-- ==================== 分頁 ②：隨機 10 題練習（選擇題測驗模式） ==================== -->
+    <section id="view-quiz" class="mode-view hidden space-y-5">
+      <!-- 測驗頂部控制面板 -->
+      <div class="bg-white rounded-2xl border border-stone-200 p-4 sm:p-6 shadow-sm space-y-4">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <h2 class="text-xl font-bold text-slate-900" id="quiz-title">隨機 10 題選擇題練習</h2>
+            <p class="text-sm text-slate-500 mt-0.5" id="quiz-subtitle">
+              完全保留 PDF 原始題幹與選項，支援即時對答案或交卷後統一批改。
+            </p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2.5">
+            <!-- 抽題數量選擇 -->
+            <div class="flex items-center gap-1.5 bg-stone-100 px-3 py-1.5 rounded-xl text-xs sm:text-sm">
+              <label for="quiz-count-select" class="text-slate-600 font-medium">抽題數：</label>
+              <select id="quiz-count-select" class="bg-transparent font-semibold text-slate-800 focus:outline-none">
+                <option value="5">5 題</option>
+                <option value="10" selected>10 題</option>
+                <option value="20">20 題</option>
+                <option value="ALL">全部題目</option>
+              </select>
+            </div>
+
+            <!-- 批改回饋模式選擇 -->
+            <div class="flex items-center bg-stone-100 p-1 rounded-xl text-xs sm:text-sm">
+              <button type="button" id="btn-feedback-instant" class="px-3 py-1.5 rounded-lg font-medium transition">
+                即時對答案
+              </button>
+              <button type="button" id="btn-feedback-exam" class="px-3 py-1.5 rounded-lg font-medium transition">
+                交卷統一批改
+              </button>
+            </div>
+
+            <!-- 計時器 -->
+            <div class="px-3 py-2 rounded-xl bg-stone-100 text-xs sm:text-sm font-mono font-semibold text-slate-700">
+              ⏱ <span id="quiz-timer">00:00</span>
+            </div>
+
+            <!-- 再抽題按鈕 -->
+            <button type="button" id="btn-redraw-quiz" class="px-4 py-2 rounded-xl bg-teal-700 text-white text-xs sm:text-sm font-medium hover:bg-teal-800 transition shadow-sm">
+              重新抽題
+            </button>
+          </div>
+        </div>
+
+        <!-- 作答進度條 -->
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between text-xs font-medium text-slate-600">
+            <span id="quiz-progress-text">已作答 0 / 10 題</span>
+            <span id="quiz-progress-percent">0%</span>
+          </div>
+          <div class="w-full h-2.5 rounded-full bg-stone-100 overflow-hidden">
+            <div id="quiz-progress-bar" class="h-full bg-teal-600 transition-all duration-300 rounded-full" style="width: 0%"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 交卷成績與檢討面板 -->
+      <div id="quiz-result-panel" class="hidden bg-white rounded-2xl border border-teal-200 p-5 sm:p-6 shadow-sm space-y-5">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-stone-100">
+          <div>
+            <span class="inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold bg-teal-100 text-teal-800 mb-1">
+              本次練習成績單
+            </span>
+            <h3 class="text-2xl font-bold text-slate-900" id="quiz-score-headline">
+              得分：0 分（答對 0 / 0 題）
+            </h3>
+            <p class="text-sm text-slate-500 mt-1" id="quiz-score-detail">
+              用時 00:00 ・ 答錯的題目已自動加入錯題本
+            </p>
+          </div>
+          <div class="flex flex-wrap gap-2.5">
+            <button type="button" id="btn-retry-wrong-only" class="px-4 py-2.5 rounded-xl bg-rose-600 text-white text-sm font-medium hover:bg-rose-700 transition">
+              重考本回錯題
+            </button>
+            <button type="button" id="btn-draw-next-10" class="px-4 py-2.5 rounded-xl bg-teal-700 text-white text-sm font-medium hover:bg-teal-800 transition">
+              再抽 10 題
+            </button>
+          </div>
+        </div>
+
+        <!-- 逐題作答檢討 -->
+        <div id="quiz-review-list" class="space-y-3.5"></div>
+      </div>
+
+      <!-- 測驗題目作答區 -->
+      <div id="quiz-questions-container" class="space-y-4"></div>
+
+      <!-- 交卷按鈕列 -->
+      <div id="quiz-submit-bar" class="bg-white rounded-2xl border border-stone-200 p-4 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+        <span class="text-xs sm:text-sm text-slate-500">
+          提示：答錯的選擇題將自動收錄至「③ 錯題本與星號重點」。
+        </span>
+        <button type="button" id="btn-submit-quiz" class="px-6 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition shadow-sm">
+          交卷並查看總成績
+        </button>
+      </div>
+    </section>
+
+    <!-- ==================== 分頁 ③：錯題本與星號重點 ==================== -->
+    <section id="view-wrong" class="mode-view hidden space-y-5">
+      <div class="bg-white rounded-2xl border border-stone-200 p-4 sm:p-6 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div>
+          <h2 class="text-xl font-bold text-slate-900">錯題本與星號重點</h2>
+          <p class="text-sm text-slate-500 mt-0.5">
+            自動累積練習時答錯的選擇題（顯示累計錯誤次數）與您手動加星號的重點題。
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2.5">
+          <!-- 子篩選 -->
+          <div class="flex items-center bg-stone-100 p-1 rounded-xl text-xs sm:text-sm">
+            <button type="button" data-wrong-filter="ALL" class="wrong-filter-btn px-3 py-1.5 rounded-lg font-medium transition">全部重點/錯題</button>
+            <button type="button" data-wrong-filter="WRONG_ONLY" class="wrong-filter-btn px-3 py-1.5 rounded-lg font-medium transition">僅看錯題</button>
+            <button type="button" data-wrong-filter="STAR_ONLY" class="wrong-filter-btn px-3 py-1.5 rounded-lg font-medium transition">僅看星號題</button>
+          </div>
+
+          <button type="button" id="btn-practice-wrong-book" class="px-4 py-2 rounded-xl bg-rose-600 text-white text-xs sm:text-sm font-medium hover:bg-rose-700 transition shadow-sm">
+            錯題隨機練習
+          </button>
+        </div>
+      </div>
+
+      <div id="wrong-book-list" class="space-y-4"></div>
+    </section>
+
+    <!-- ==================== 分頁 ④：匯入 PDF / 管理題庫 ==================== -->
+    <section id="view-import" class="mode-view hidden space-y-6">
+      <!-- 上傳 PDF 或貼上文字區 -->
+      <div class="bg-white rounded-2xl border border-stone-200 p-5 sm:p-6 shadow-sm space-y-5">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div>
+            <h2 class="text-lg sm:text-xl font-bold text-slate-900">匯入 PDF 選擇題考卷</h2>
+            <p class="text-xs sm:text-sm text-slate-500 mt-0.5">
+              系統會嚴格保留 PDF 原始題號、題幹與 (A)(B)(C)(D) 選項，絕不改寫題型；亦支援自動配對卷末集中解答（如「解答：1.A 2.C...」）。
+            </p>
+          </div>
+
+          <!-- 備份與管理按鈕 -->
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="btn-export-json" class="px-3.5 py-2 rounded-xl border border-stone-200 text-xs font-medium hover:bg-stone-50 transition">
+              匯出 JSON 備份
+            </button>
+            <label class="px-3.5 py-2 rounded-xl border border-stone-200 text-xs font-medium hover:bg-stone-50 transition cursor-pointer">
+              匯入 JSON 備份
+              <input type="file" id="input-import-json" accept=".json,application/json" class="hidden" />
+            </label>
+            <button type="button" id="btn-clear-demo-only" class="px-3.5 py-2 rounded-xl border border-amber-200 bg-amber-50 text-amber-800 text-xs font-medium hover:bg-amber-100 transition">
+              一鍵清空示範題庫
+            </button>
+            <button type="button" id="btn-clear-all-bank" class="px-3.5 py-2 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs font-medium hover:bg-rose-100 transition">
+              清空全部題庫
+            </button>
+          </div>
+        </div>
+
+        <!-- 拖曳上傳區 -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 items-stretch">
+          <label id="pdf-dropzone" class="lg:col-span-2 flex flex-col items-center justify-center border-2 border-dashed border-stone-300 hover:border-teal-600 rounded-2xl p-6 cursor-pointer transition bg-stone-50/70 text-center">
+            <svg class="w-10 h-10 text-teal-700 mb-2" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+            </svg>
+            <span class="text-sm font-semibold text-slate-800" id="pdf-upload-label">
+              點擊選擇 PDF 檔案，或將 PDF 拖曳至此處
+            </span>
+            <span class="text-xs text-slate-500 mt-1">
+              支援 1. / (1) / 第1題 / Q1. 題號與 (A)(B)(C)(D) / A. B. C. D. / ①②③④ 選項
+            </span>
+            <input type="file" id="input-pdf-file" accept=".pdf,application/pdf" class="hidden" />
+          </label>
+
+          <!-- 匯入設定 -->
+          <div class="bg-stone-50 rounded-2xl border border-stone-200 p-4 flex flex-col justify-between space-y-3">
+            <div class="space-y-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">來源檔案名稱</label>
+                <input type="text" id="import-source-name" value="上傳的 PDF 考卷" class="w-full px-3 py-2 rounded-xl bg-white border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600" />
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">匯入方式</label>
+                <select id="import-merge-mode" class="w-full px-3 py-2 rounded-xl bg-white border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600">
+                  <option value="REPLACE">取代目前題庫（推薦：匯入新考卷）</option>
+                  <option value="APPEND">加入現有題庫（合併多份 PDF）</option>
+                </select>
+              </div>
+            </div>
+
+            <button type="button" id="btn-run-parser" class="w-full py-2.5 px-4 rounded-xl bg-teal-700 text-white text-sm font-semibold hover:bg-teal-800 transition shadow-sm">
+              重新解析左側原始文字
+            </button>
+          </div>
+        </div>
+
+        <div id="pdf-parse-banner" class="hidden px-4 py-3 rounded-xl bg-teal-50 border border-teal-200 text-xs sm:text-sm text-teal-900"></div>
+      </div>
+
+      <!-- 左右對照微調預覽視窗 -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <!-- 左欄：PDF 擷取原始純文字 -->
+        <div class="lg:col-span-5 bg-white rounded-2xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h3 class="text-base font-bold text-slate-900">PDF 擷取原始純文字</h3>
+              <p class="text-xs text-slate-500">可直接貼上 PDF 文字，或修正斷行後點擊「重新解析」</p>
+            </div>
+            <button type="button" id="btn-fill-sample-raw" class="text-xs text-teal-700 font-medium hover:underline shrink-0">
+              填入考卷範例
+            </button>
+          </div>
+
+          <textarea id="raw-pdf-textarea" rows="22" placeholder="上傳 PDF 後，此處會完整顯示擷取出的原始純文字。&#10;您也可以直接從 PDF 複製題目貼在這裡，再按「重新解析左側原始文字」。" class="w-full p-3.5 rounded-xl bg-stone-50 border border-stone-200 text-xs sm:text-sm font-mono leading-relaxed focus:outline-none focus:ring-2 focus:ring-teal-600 focus:bg-white"></textarea>
+        </div>
+
+        <!-- 右欄：辨識出的選擇題列表（可逐題微調） -->
+        <div class="lg:col-span-7 bg-white rounded-2xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-stone-100">
+            <div>
+              <h3 class="text-base font-bold text-slate-900" id="preview-parsed-title">
+                辨識出的選擇題預覽（0 題）
+              </h3>
+              <p class="text-xs text-slate-500">
+                可逐題微調題幹、A/B/C/D 選項、正確答案與詳解，或合併/新增題目，確認無誤後儲存至題庫。
+              </p>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <button type="button" id="btn-add-blank-preview" class="px-3 py-2 rounded-xl border border-stone-200 text-xs font-medium hover:bg-stone-50 transition">
+                + 新增一題
+              </button>
+              <button type="button" id="btn-commit-parsed" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs sm:text-sm font-semibold hover:bg-emerald-700 transition shadow-sm">
+                確認匯入至題庫
+              </button>
+            </div>
+          </div>
+
+          <div id="parsed-preview-list" class="space-y-4 max-h-[760px] overflow-y-auto pr-1"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    /**
+     * ============================================================================
+     * PDF 選擇題題庫複習系統（嚴格保留 PDF 原始選擇題格式）
+     * - 僅處理選擇題（題號、原始題幹、選項 (A)(B)(C)(D)、正確答案、詳解）
+     * - 絕不改寫題型、不自動生成或轉換為其他題型
+     * ============================================================================
+     */
+
+    if (window.pdfjsLib) {
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+        'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+
+    const STORAGE_KEY = 'pdf_mcq_strict_reviewer_v2';
+
+    // 預設示範選擇題庫（僅供初次開啟畫面預覽介面用，標記 isDemo: true 可一鍵清空）
+    const DEMO_MCQ_QUESTIONS = [
+      {
+        id: 'demo-1',
+        number: 1,
+        prompt: '在作業系統的行程排程（CPU Scheduling）演算法中，下列何者最容易產生「飢餓（Starvation）」現象？',
+        options: {
+          A: '先到先服務排程（FCFS）',
+          B: '循環輪轉排程（Round Robin）',
+          C: '優先權排程（Priority Scheduling）',
+          D: '多層級回饋佇列（MLFQ）'
+        },
+        answer: 'C',
+        explanation: '優先權排程若持續有高優先權行程進入系統，低優先權行程可能長期無法取得 CPU 資源而發生飢餓現象，通常需搭配老化（Aging）機制解決。',
+        source: '示範選擇題庫（計概考卷範例）',
+        page: 1,
+        isDemo: true,
+        star: true,
+        wrongCount: 0,
+        inWrongBook: false
+      },
+      {
+        id: 'demo-2',
+        number: 2,
+        prompt: '關於 TCP 與 UDP 兩種傳輸層通訊協定的比較，下列敘述何者正確？',
+        options: {
+          A: 'UDP 具有三向交握（Three-way Handshake）連線建立機制',
+          B: 'TCP 提供可靠傳輸、流量控制與壅塞控制',
+          C: 'TCP 標頭（Header）固定為 8 Bytes，傳輸開銷比 UDP 小',
+          D: '即時視訊串流與 DNS 查詢通常強制使用 TCP 以確保零延遲'
+        },
+        answer: 'B',
+        explanation: 'TCP 為連線導向協定，透過序號、確認應答（ACK）、滑動視窗與壅塞控制確保資料可靠且依序送達；UDP 標頭為 8 Bytes，無連線建立機制。',
+        source: '示範選擇題庫（計概考卷範例）',
+        page: 1,
+        isDemo: true,
+        star: false,
+        wrongCount: 1,
+        inWrongBook: true
+      },
+      {
+        id: 'demo-3',
+        number: 3,
+        prompt: '在關聯式資料庫正規化（Normalization）過程中，若一個資料表已符合第二正規化（2NF），且所有非鍵屬性之間不存在遞移相依（Transitive Dependency），則該資料表至少符合哪一個正規化階層？',
+        options: {
+          A: '第一正規化（1NF）',
+          B: '第三正規化（3NF）',
+          C: '第四正規化（4NF）',
+          D: '第五正規化（5NF）'
+        },
+        answer: 'B',
+        explanation: '第三正規化（3NF）的定義即為符合 2NF，且消除非主鍵屬性對候選鍵的遞移相依性。',
+        source: '示範選擇題庫（計概考卷範例）',
+        page: 1,
+        isDemo: true,
+        star: false,
+        wrongCount: 0,
+        inWrongBook: false
+      },
+      {
+        id: 'demo-4',
+        number: 4,
+        prompt: '若一棵二元樹（Binary Tree）的前序走訪（Preorder）結果為 ABDECF，中序走訪（Inorder）結果為 DBEAFC，則其後序走訪（Postorder）結果為何？',
+        options: {
+          A: 'DEBFCA',
+          B: 'ABCDEF',
+          C: 'DBEFCA',
+          D: 'DEFBCA'
+        },
+        answer: 'A',
+        explanation: '由前序首字得知樹根為 A；中序中 A 左側 DBE 為左子樹、右側 FC 為右子樹。遞迴還原後，左子樹後序為 DEB，右子樹後序為 FC，加上根 A 得 DEBFCA。',
+        source: '示範選擇題庫（計概考卷範例）',
+        page: 2,
+        isDemo: true,
+        star: true,
+        wrongCount: 0,
+        inWrongBook: false
+      },
+      {
+        id: 'demo-5',
+        number: 5,
+        prompt: '在資訊安全領域中，下列哪一種技術主要用來確保訊息的「不可否認性（Non-repudiation）」與「資料完整性（Integrity）」？',
+        options: {
+          A: '對稱式金鑰加密（AES）',
+          B: '數位簽章（Digital Signature）',
+          C: '網路位址轉換（NAT）',
+          D: '動態主機設定協定（DHCP）'
+        },
+        answer: 'B',
+        explanation: '數位簽章使用傳送者的私鑰對訊息雜湊值加密，接收者以公鑰驗證，可同時確認身分來源（不可否認性）與內容未被竄改（完整性）。',
+        source: '示範選擇題庫（計概考卷範例）',
+        page: 2,
+        isDemo: true,
+        star: false,
+        wrongCount: 0,
+        inWrongBook: false
+      },
+      {
+        id: 'demo-6',
+        number: 6,
+        prompt: '下列哪一種記憶體在電源關閉後，所儲存的資料仍然不會遺失？',
+        options: {
+          A: 'SRAM（靜態隨機存取記憶體）',
+          B: 'DRAM（動態隨機存取記憶體）',
+          C: 'CPU 內部暫存器（Register）',
+          D: 'NAND Flash 快閃記憶體'
+        },
+        answer: 'D',
+        explanation: 'NAND Flash 屬於非揮發性記憶體（Non-volatile Memory），斷電後仍可保留資料；SRAM、DRAM 與暫存器皆為揮發性記憶體。',
+        source: '示範選擇題庫（計概考卷範例）',
+        page: 2,
+        isDemo: true,
+        star: false,
+        wrongCount: 0,
+        inWrongBook: false
+      },
+      {
+        id: 'demo-7',
+        number: 7,
+        prompt: '在 HTTPS 連線建立過程中，伺服器傳送給瀏覽器的數位憑證（Digital Certificate）主要包含下列哪一項資訊？',
+        options: {
+          A: '伺服器的私密金鑰（Private Key）',
+          B: '伺服器的公開金鑰（Public Key）與憑證簽發機構簽章',
+          C: '使用者的瀏覽器歷史紀錄',
+          D: '資料庫管理員的登入密碼雜湊值'
+        },
+        answer: 'B',
+        explanation: '數位憑證由受信任的憑證機構（CA）簽發，內含伺服器網域名稱、公開金鑰、有效期限與 CA 數位簽章，私鑰絕不會放入憑證中。',
+        source: '示範選擇題庫（計概考卷範例）',
+        page: 3,
+        isDemo: true,
+        star: false,
+        wrongCount: 0,
+        inWrongBook: false
+      },
+      {
+        id: 'demo-8',
+        number: 8,
+        prompt: '在 Git 版本控制系統中，執行下列哪一個指令可以檢視目前工作目錄與暫存區（Staging Area）的檔案變更狀態？',
+        options: {
+          A: 'git status',
+          B: 'git clone',
+          C: 'git init',
+          D: 'git tag'
+        },
+        answer: 'A',
+        explanation: 'git status 用於顯示目前分支、已暫存變更、未暫存修改以及未追蹤的新檔案狀態。',
+        source: '示範選擇題庫（計概考卷範例）',
+        page: 3,
+        isDemo: true,
+        star: false,
+        wrongCount: 0,
+        inWrongBook: false
+      },
+      {
+        id: 'demo-9',
+        number: 9,
+        prompt: '某演算法在處理輸入規模為 n 的資料時，其執行步驟數為 T(n) = 5n² + 12n + 30，則該演算法的時間複雜度以大 O 符號（Big-O）表示應為何？',
+        options: {
+          A: 'O(1)',
+          B: 'O(n)',
+          C: 'O(n log n)',
+          D: 'O(n²)'
+        },
+        answer: 'D',
+        explanation: 'Big-O 漸近分析保留最高次方項並忽略常數係數，5n² + 12n + 30 的漸近上限為 O(n²)。',
+        source: '示範選擇題庫（計概考卷範例）',
+        page: 3,
+        isDemo: true,
+        star: false,
+        wrongCount: 0,
+        inWrongBook: false
+      },
+      {
+        id: 'demo-10',
+        number: 10,
+        prompt: '在 IPv4 網路位址規劃中，子網路遮罩 255.255.255.0 對應的 CIDR 前綴長度表示法為何？',
+        options: {
+          A: '/8',
+          B: '/16',
+          C: '/24',
+          D: '/32'
+        },
+        answer: 'C',
+        explanation: '255.255.255.0 轉換為二進位共有連續 24 個 1（8 + 8 + 8 + 0 = 24），因此 CIDR 表示法為 /24。',
+        source: '示範選擇題庫（計概考卷範例）',
+        page: 3,
+        isDemo: true,
+        star: false,
+        wrongCount: 0,
+        inWrongBook: false
+      }
+    ];
+
+    // 全域狀態
+    let state = {
+      activeTab: 'all',
+      questions: [], // 嚴格選擇題物件陣列
+      showAllAnswers: false,
+      revealedIds: {}, // 單題展開答案狀態
+      wrongSubFilter: 'ALL', // 'ALL' | 'WRONG_ONLY' | 'STAR_ONLY'
+      // 測驗狀態
+      quiz: {
+        activeIds: [],
+        userChoices: {}, // questionId -> 'A' | 'B' | 'C' | 'D'
+        feedbackMode: 'instant', // 'instant' | 'exam'
+        submitted: false,
+        elapsedSeconds: 0,
+        title: '隨機 10 題選擇題練習'
+      },
+      // PDF 解析預覽暫存列表
+      parsedDraft: []
+    };
+
+    let timerHandle = null;
+    let confirmClearAllFlag = false;
+
+    /**
+     * 浮動通知（取代 alert）
+     */
+    function notify(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      if (!container) return;
+
+      const badgeStyles = {
+        info: 'bg-slate-900 text-white border-slate-700',
+        success: 'bg-emerald-700 text-white border-emerald-600',
+        warning: 'bg-amber-600 text-white border-amber-500',
+        error: 'bg-rose-700 text-white border-rose-600'
+      };
+
+      const item = document.createElement('div');
+      item.className = `pointer-events-auto px-4 py-3 rounded-xl border shadow-lg text-sm font-medium transition-all duration-300 ${badgeStyles[type] || badgeStyles.info}`;
+      item.textContent = message;
+      container.appendChild(item);
+
+      setTimeout(() => {
+        item.style.opacity = '0';
+        item.style.transform = 'translateY(-6px)';
+        setTimeout(() => item.remove(), 250);
+      }, 3200);
+    }
+
+    /**
+     * HTML 安全轉義
+     */
+    function escapeHtml(text) {
+      return String(text ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    /**
+     * 保存題庫至 LocalStorage
+     */
+    function persistState() {
+      try {
+        localStorage.setItem(
+          STORAGE_KEY,
+          JSON.stringify({
+            questions: state.questions,
+            feedbackMode: state.quiz.feedbackMode
+          })
+        );
+      } catch (err) {
+        console.error('儲存題庫失敗：', err);
+      }
+    }
+
+    /**
+     * 載入 LocalStorage
+     */
+    function restoreState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) {
+          state.questions = JSON.parse(JSON.stringify(DEMO_MCQ_QUESTIONS));
+          persistState();
+          return;
+        }
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed.questions)) {
+          state.questions = parsed.questions;
+        } else {
+          state.questions = JSON.parse(JSON.stringify(DEMO_MCQ_QUESTIONS));
+        }
+        if (parsed.feedbackMode === 'instant' || parsed.feedbackMode === 'exam') {
+          state.quiz.feedbackMode = parsed.feedbackMode;
+        }
+      } catch (err) {
+        console.error('讀取題庫失敗：', err);
+        state.questions = JSON.parse(JSON.stringify(DEMO_MCQ_QUESTIONS));
+      }
+    }
+
+    /**
+     * 更新頂部統計與示範題庫橫幅
+     */
+    function refreshTopStats() {
+      const total = state.questions.length;
+      const wrongCount = state.questions.filter(q => q.inWrongBook).length;
+      const starCount = state.questions.filter(q => q.star).length;
+      const wrongOrStarCount = state.questions.filter(q => q.inWrongBook || q.star).length;
+
+      const statsEl = document.getElementById('header-stats');
+      if (statsEl) {
+        statsEl.textContent = `共 ${total} 題選擇題 ・ 錯題 ${wrongCount} 題 ・ 星號重點 ${starCount} 題`;
+      }
+
+      const badgeEl = document.getElementById('wrong-star-badge');
+      if (badgeEl) {
+        badgeEl.textContent = String(wrongOrStarCount);
+      }
+
+      const hasDemo = state.questions.some(q => q.isDemo);
+      const demoBanner = document.getElementById('demo-banner');
+      if (demoBanner) {
+        demoBanner.classList.toggle('hidden', !hasDemo || state.activeTab !== 'all');
+      }
+
+      // 更新來源下拉選單
+      const sourceSelect = document.getElementById('filter-source');
+      if (sourceSelect) {
+        const currentVal = sourceSelect.value;
+        const sources = [...new Set(state.questions.map(q => q.source).filter(Boolean))];
+        sourceSelect.innerHTML =
+          `<option value="ALL">全部來源 PDF（${sources.length} 份）</option>` +
+          sources.map(src => `<option value="${escapeHtml(src)}">${escapeHtml(src)}</option>`).join('');
+        if (sources.includes(currentVal)) {
+          sourceSelect.value = currentVal;
+        }
+      }
+    }
+
+    /**
+     * 切換四大核心分頁
+     */
+    function switchTab(tab) {
+      state.activeTab = tab;
+
+      document.querySelectorAll('.mode-view').forEach(el => el.classList.add('hidden'));
+      document.getElementById(`view-${tab}`)?.classList.remove('hidden');
+
+      document.querySelectorAll('.nav-tab').forEach(btn => {
+        const active = btn.dataset.tab === tab;
+        btn.className = active
+          ? 'nav-tab flex-1 lg:flex-none px-3.5 py-2 rounded-lg text-sm font-semibold bg-white text-teal-800 shadow-sm transition whitespace-nowrap flex items-center justify-center gap-1.5'
+          : 'nav-tab flex-1 lg:flex-none px-3.5 py-2 rounded-lg text-sm font-medium text-slate-600 hover:text-slate-900 transition whitespace-nowrap flex items-center justify-center gap-1.5';
+      });
+
+      refreshTopStats();
+
+      if (tab === 'all') {
+        renderAllQuestions();
+      } else if (tab === 'quiz') {
+        if (state.quiz.activeIds.length === 0) {
+          startRandomQuiz();
+        } else {
+          renderQuizView();
+        }
+      } else if (tab === 'wrong') {
+        renderWrongAndStarBook();
+      } else if (tab === 'import') {
+        renderParsedPreviewList();
+      }
+    }
+
+    /**
+     * 一鍵清空示範題庫
+     */
+    function clearDemoQuestions() {
+      const before = state.questions.length;
+      state.questions = state.questions.filter(q => !q.isDemo);
+      const removed = before - state.questions.length;
+      persistState();
+      refreshTopStats();
+      if (state.activeTab === 'all') renderAllQuestions();
+      if (state.activeTab === 'wrong') renderWrongAndStarBook();
+      notify(removed > 0 ? `已清空 ${removed} 題示範題目` : '目前題庫中已無示範題目', 'success');
+    }
+
+    /**
+     * ============================================================================
+     * 分頁 ①：查看所有題目（全題庫模式）
+     * ============================================================================
+     */
+
+    function getSortedFilteredQuestions() {
+      const kw = (document.getElementById('search-input')?.value || '').trim().toLowerCase();
+      const srcFilter = document.getElementById('filter-source')?.value || 'ALL';
+      const statusFilter = document.getElementById('filter-status')?.value || 'ALL';
+
+      return [...state.questions]
+        .sort((a, b) => (Number(a.number) || 0) - (Number(b.number) || 0))
+        .filter(q => {
+          if (srcFilter !== 'ALL' && q.source !== srcFilter) return false;
+          if (statusFilter === 'STAR' && !q.star) return false;
+          if (statusFilter === 'WRONG' && !q.inWrongBook) return false;
+
+          if (kw) {
+            const optsText = Object.entries(q.options || {})
+              .map(([k, v]) => `(${k}) ${v}`)
+              .join(' ');
+            const blob = `${q.number} ${q.prompt} ${optsText} ${q.answer} ${q.explanation || ''} ${q.source || ''}`.toLowerCase();
+            if (!blob.includes(kw)) return false;
+          }
+          return true;
+        });
+    }
+
+    function renderMcqReadCard(q, displayIndex, options = {}) {
+      const isRevealed = Boolean(state.showAllAnswers || state.revealedIds[q.id] || options.alwaysReveal);
+      const optionKeys = ['A', 'B', 'C', 'D'].filter(k => q.options && q.options[k] !== undefined && q.options[k] !== '');
+
+      const optionsHtml = optionKeys
+        .map(key => {
+          const isRight = isRevealed && (q.answer || '').toUpperCase() === key;
+          return `
+            <div class="px-3.5 py-2.5 rounded-xl border text-sm leading-relaxed flex items-start gap-2.5 ${
+              isRight
+                ? 'bg-emerald-50 border-emerald-300 text-emerald-950 font-semibold'
+                : 'bg-stone-50/80 border-stone-200/80 text-slate-800'
+            }">
+              <span class="font-bold shrink-0 ${isRight ? 'text-emerald-700' : 'text-slate-600'}">(${key})</span>
+              <span class="flex-1 whitespace-pre-line">${escapeHtml(q.options[key])}</span>
+              ${isRight ? '<span class="text-xs font-bold text-emerald-700 shrink-0">✓ 正解</span>' : ''}
+            </div>
+          `;
+        })
+        .join('');
+
+      const answerBlockHtml = isRevealed
+        ? `
+          <div class="mt-4 pt-3.5 border-t border-stone-100 space-y-2 text-sm">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-semibold text-emerald-800">正確答案：</span>
+              <span class="px-2.5 py-0.5 rounded-lg bg-emerald-100 text-emerald-900 font-bold">
+                (${escapeHtml((q.answer || '未設定').toUpperCase())})
+              </span>
+            </div>
+            ${
+              q.explanation
+                ? `<div class="text-slate-700 leading-relaxed bg-stone-50 p-3 rounded-xl border border-stone-200/70">
+                    <span class="font-semibold text-slate-900">詳解：</span>${escapeHtml(q.explanation)}
+                   </div>`
+                : `<div class="text-xs text-slate-400">此題 PDF 未附詳解</div>`
+            }
+          </div>
+        `
+        : '';
+
+      return `
+        <article class="bg-white rounded-2xl border border-stone-200 p-4 sm:p-5 shadow-sm hover:border-stone-300 transition">
+          <div class="flex flex-wrap items-center justify-between gap-2.5">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="px-2.5 py-1 rounded-lg text-xs font-bold bg-teal-50 text-teal-800 border border-teal-200">
+                第 ${escapeHtml(String(q.number || displayIndex + 1))} 題
+              </span>
+              ${q.source ? `<span class="px-2.5 py-1 rounded-lg text-xs text-slate-500 bg-stone-100">${escapeHtml(q.source)}</span>` : ''}
+              ${q.page ? `<span class="px-2 py-1 rounded-lg text-xs text-slate-500 bg-stone-100">P.${escapeHtml(String(q.page))}</span>` : ''}
+              ${q.inWrongBook ? `<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-rose-100 text-rose-700">錯題 ${q.wrongCount || 1} 次</span>` : ''}
+            </div>
+
+            <div class="flex flex-wrap items-center gap-1.5">
+              <!-- 星號重點切換 -->
+              <button type="button" onclick="toggleStarQuestion('${q.id}')" class="px-2.5 py-1.5 rounded-lg text-xs font-medium border transition ${
+                q.star
+                  ? 'bg-amber-50 border-amber-300 text-amber-800 font-semibold'
+                  : 'border-stone-200 text-slate-600 hover:bg-stone-50'
+              }">
+                ${q.star ? '★ 星號重點' : '☆ 加星號'}
+              </button>
+
+              ${
+                options.showRemoveWrongBtn && q.inWrongBook
+                  ? `<button type="button" onclick="removeFromWrongBook('${q.id}')" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-emerald-50 border border-emerald-200 text-emerald-800 hover:bg-emerald-100 transition">
+                      已學會・移出錯題本
+                    </button>`
+                  : ''
+              }
+
+              <!-- 單題顯示/隱藏答案 -->
+              ${
+                !options.alwaysReveal
+                  ? `<button type="button" onclick="toggleRevealOne('${q.id}')" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-teal-50 text-teal-800 border border-teal-200 hover:bg-teal-100 transition">
+                      ${isRevealed ? '隱藏答案' : '點擊顯示答案'}
+                    </button>`
+                  : ''
+              }
+            </div>
+          </div>
+
+          <!-- 原始題幹（一字不改） -->
+          <p class="mt-3.5 text-base font-medium text-slate-900 leading-relaxed whitespace-pre-line">${escapeHtml(q.prompt)}</p>
+
+          <!-- 原始 (A)(B)(C)(D) 選項 -->
+          <div class="mt-3.5 grid grid-cols-1 gap-2">
+            ${optionsHtml}
+          </div>
+
+          ${answerBlockHtml}
+        </article>
+      `;
+    }
+
+    function renderAllQuestions() {
+      const listEl = document.getElementById('all-questions-list');
+      const countEl = document.getElementById('all-questions-count');
+      const toggleBtn = document.getElementById('btn-toggle-all-answers');
+      if (!listEl) return;
+
+      const items = getSortedFilteredQuestions();
+      if (countEl) {
+        countEl.textContent = `顯示 ${items.length} 題選擇題（全題庫共 ${state.questions.length} 題，依原始題號排序）`;
+      }
+      if (toggleBtn) {
+        toggleBtn.textContent = state.showAllAnswers
+          ? '隱藏答案（開啟背誦遮罩模式）'
+          : '顯示所有答案與詳解';
+      }
+
+      if (items.length === 0) {
+        listEl.innerHTML = `
+          <div class="bg-white rounded-2xl border border-stone-200 p-10 text-center space-y-3">
+            <p class="text-slate-600 font-medium">目前沒有符合篩選條件的選擇題。</p>
+            <button type="button" onclick="switchTab('import')" class="px-4 py-2 rounded-xl bg-teal-700 text-white text-sm font-medium hover:bg-teal-800 transition">
+              前往匯入 PDF 選擇題考卷
+            </button>
+          </div>
+        `;
+        return;
+      }
+
+      listEl.innerHTML = items.map((q, idx) => renderMcqReadCard(q, idx)).join('');
+    }
+
+    function toggleRevealOne(id) {
+      state.revealedIds[id] = !state.revealedIds[id];
+      renderAllQuestions();
+    }
+
+    function toggleStarQuestion(id) {
+      const q = state.questions.find(item => item.id === id);
+      if (!q) return;
+      q.star = !q.star;
+      persistState();
+      refreshTopStats();
+      if (state.activeTab === 'all') renderAllQuestions();
+      if (state.activeTab === 'wrong') renderWrongAndStarBook();
+      notify(q.star ? '已加入星號重點題' : '已取消星號標記', 'info');
+    }
+
+    function removeFromWrongBook(id) {
+      const q = state.questions.find(item => item.id === id);
+      if (!q) return;
+      q.inWrongBook = false;
+      persistState();
+      refreshTopStats();
+      renderWrongAndStarBook();
+      notify('已從錯題本移除', 'success');
+    }
+
+    /**
+     * ============================================================================
+     * 分頁 ②：隨機 10 題練習（選擇題測驗模式）
+     * ============================================================================
+     */
+
+    function formatTime(sec) {
+      const m = String(Math.floor(sec / 60)).padStart(2, '0');
+      const s = String(sec % 60).padStart(2, '0');
+      return `${m}:${s}`;
+    }
+
+    function startTimer() {
+      stopTimer();
+      timerHandle = setInterval(() => {
+        if (state.quiz.submitted) return;
+        state.quiz.elapsedSeconds += 1;
+        const el = document.getElementById('quiz-timer');
+        if (el) el.textContent = formatTime(state.quiz.elapsedSeconds);
+      }, 1000);
+    }
+
+    function stopTimer() {
+      if (timerHandle) {
+        clearInterval(timerHandle);
+        timerHandle = null;
+      }
+    }
+
+    function startRandomQuiz(customPoolIds = null, customTitle = null) {
+      const countVal = document.getElementById('quiz-count-select')?.value || '10';
+      const pool = Array.isArray(customPoolIds) && customPoolIds.length > 0
+        ? customPoolIds.filter(id => state.questions.some(q => q.id === id))
+        : state.questions.map(q => q.id);
+
+      if (pool.length === 0) {
+        notify('題庫目前沒有選擇題，請先匯入 PDF 考卷', 'warning');
+        return;
+      }
+
+      // Fisher-Yates 洗牌隨機抽題
+      const shuffled = [...pool];
+      for (let i = shuffled.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+      }
+
+      const limit = countVal === 'ALL' ? shuffled.length : Math.min(Number(countVal) || 10, shuffled.length);
+      const picked = shuffled.slice(0, limit);
+
+      state.quiz.activeIds = picked;
+      state.quiz.userChoices = {};
+      state.quiz.submitted = false;
+      state.quiz.elapsedSeconds = 0;
+      state.quiz.title = customTitle || `隨機 ${picked.length} 題選擇題練習`;
+
+      document.getElementById('quiz-title').textContent = state.quiz.title;
+      document.getElementById('quiz-subtitle').textContent = `從題庫（共 ${pool.length} 題）中隨機抽出 ${picked.length} 題，嚴格保留原始題幹與選項。`;
+      document.getElementById('quiz-result-panel')?.classList.add('hidden');
+      document.getElementById('quiz-timer').textContent = '00:00';
+
+      startTimer();
+      renderQuizView();
+    }
+
+    function getActiveQuizItems() {
+      return state.quiz.activeIds
+        .map(id => state.questions.find(q => q.id === id))
+        .filter(Boolean);
+    }
+
+    function handleSelectChoice(questionId, optionKey) {
+      if (state.quiz.submitted) return;
+      // 即時對答案模式下，若該題已選過則鎖定不可更改，避免重複刷對錯
+      if (state.quiz.feedbackMode === 'instant' && state.quiz.userChoices[questionId]) {
+        return;
+      }
+
+      state.quiz.userChoices[questionId] = optionKey;
+
+      // 若為即時對答案模式且選錯，立即記錄進錯題本
+      if (state.quiz.feedbackMode === 'instant') {
+        const q = state.questions.find(item => item.id === questionId);
+        if (q && q.answer && optionKey !== q.answer.toUpperCase()) {
+          q.inWrongBook = true;
+          q.wrongCount = (q.wrongCount || 0) + 1;
+          persistState();
+          refreshTopStats();
+        }
+      }
+
+      renderQuizView();
+    }
+
+    function renderQuizView() {
+      const items = getActiveQuizItems();
+      const container = document.getElementById('quiz-questions-container');
+      const instantBtn = document.getElementById('btn-feedback-instant');
+      const examBtn = document.getElementById('btn-feedback-exam');
+      const submitBar = document.getElementById('quiz-submit-bar');
+
+      if (!container) return;
+
+      // 切換回饋模式按鈕外觀
+      if (state.quiz.feedbackMode === 'instant') {
+        instantBtn.className = 'px-3 py-1.5 rounded-lg font-semibold bg-white text-teal-800 shadow-sm transition';
+        examBtn.className = 'px-3 py-1.5 rounded-lg font-medium text-slate-600 transition';
+      } else {
+        examBtn.className = 'px-3 py-1.5 rounded-lg font-semibold bg-white text-teal-800 shadow-sm transition';
+        instantBtn.className = 'px-3 py-1.5 rounded-lg font-medium text-slate-600 transition';
+      }
+
+      if (submitBar) {
+        submitBar.classList.toggle('hidden', state.quiz.submitted || items.length === 0);
+      }
+
+      // 更新進度條
+      const answeredCount = items.filter(q => Boolean(state.quiz.userChoices[q.id])).length;
+      const pct = items.length > 0 ? Math.round((answeredCount / items.length) * 100) : 0;
+      document.getElementById('quiz-progress-text').textContent = `已作答 ${answeredCount} / ${items.length} 題`;
+      document.getElementById('quiz-progress-percent').textContent = `${pct}%`;
+      document.getElementById('quiz-progress-bar').style.width = `${pct}%`;
+
+      if (items.length === 0) {
+        container.innerHTML = `<div class="bg-white rounded-2xl border border-stone-200 p-8 text-center text-sm text-slate-500">尚未抽取題目，請點擊「重新抽題」。</div>`;
+        return;
+      }
+
+      container.innerHTML = items
+        .map((q, idx) => {
+          const picked = state.quiz.userChoices[q.id];
+          const correctKey = (q.answer || '').toUpperCase();
+          const showInstantFeedback = Boolean(picked && (state.quiz.feedbackMode === 'instant' || state.quiz.submitted));
+          const isCorrect = picked && picked === correctKey;
+
+          const optionKeys = ['A', 'B', 'C', 'D'].filter(k => q.options && q.options[k] !== undefined && q.options[k] !== '');
+
+          const buttonsHtml = optionKeys
+            .map(key => {
+              const isSelected = picked === key;
+              const isRightOption = correctKey === key;
+
+              let btnStyle = 'bg-stone-50/80 border-stone-200 text-slate-800 hover:bg-stone-100';
+              let badgeStyle = 'border-stone-300 text-slate-600 bg-white';
+              let statusTag = '';
+
+              if (showInstantFeedback) {
+                if (isRightOption) {
+                  btnStyle = 'bg-emerald-50 border-emerald-400 text-emerald-950 font-semibold';
+                  badgeStyle = 'border-emerald-600 bg-emerald-600 text-white';
+                  statusTag = '<span class="text-xs font-bold text-emerald-700 shrink-0">✓ 正確答案</span>';
+                } else if (isSelected && !isRightOption) {
+                  btnStyle = 'bg-rose-50 border-rose-400 text-rose-950 font-semibold';
+                  badgeStyle = 'border-rose-600 bg-rose-600 text-white';
+                  statusTag = '<span class="text-xs font-bold text-rose-700 shrink-0">✗ 你的選擇</span>';
+                } else {
+                  btnStyle = 'bg-stone-50/50 border-stone-200/70 text-slate-500';
+                }
+              } else if (isSelected) {
+                btnStyle = 'bg-teal-50 border-teal-500 text-teal-950 font-semibold';
+                badgeStyle = 'border-teal-700 bg-teal-700 text-white';
+              }
+
+              return `
+                <button type="button" onclick="handleSelectChoice('${q.id}', '${key}')" class="w-full text-left px-4 py-3 rounded-xl border text-sm transition flex items-start gap-3 ${btnStyle}">
+                  <span class="w-6 h-6 rounded-full border flex items-center justify-center text-xs font-bold shrink-0 mt-0.5 ${badgeStyle}">
+                    ${key}
+                  </span>
+                  <span class="flex-1 leading-relaxed whitespace-pre-line">${escapeHtml(q.options[key])}</span>
+                  ${statusTag}
+                </button>
+              `;
+            })
+            .join('');
+
+          const instantExplainHtml = showInstantFeedback
+            ? `
+              <div class="mt-4 p-3.5 rounded-xl border text-sm space-y-1.5 ${
+                isCorrect ? 'bg-emerald-50/70 border-emerald-200' : 'bg-rose-50/70 border-rose-200'
+              }">
+                <div class="font-bold ${isCorrect ? 'text-emerald-800' : 'text-rose-800'}">
+                  ${isCorrect ? '答對了！' : `答錯了（正確答案為 (${correctKey})，已自動加入錯題本）`}
+                </div>
+                ${
+                  q.explanation
+                    ? `<p class="text-slate-700 leading-relaxed"><span class="font-semibold">詳解：</span>${escapeHtml(q.explanation)}</p>`
+                    : ''
+                }
+              </div>
+            `
+            : '';
+
+          return `
+            <div class="bg-white rounded-2xl border border-stone-200 p-5 sm:p-6 shadow-sm">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="px-2.5 py-1 rounded-lg text-xs font-bold bg-teal-700 text-white">
+                    練習第 ${idx + 1} / ${items.length} 題
+                  </span>
+                  <span class="px-2.5 py-1 rounded-lg text-xs font-medium bg-stone-100 text-slate-600">
+                    原卷第 ${escapeHtml(String(q.number || idx + 1))} 題
+                  </span>
+                  ${q.source ? `<span class="text-xs text-slate-400">${escapeHtml(q.source)}</span>` : ''}
+                </div>
+                <button type="button" onclick="toggleStarQuestion('${q.id}')" class="text-xs font-medium px-2.5 py-1 rounded-lg border ${
+                  q.star ? 'bg-amber-50 border-amber-300 text-amber-800' : 'border-stone-200 text-slate-500 hover:bg-stone-50'
+                }">
+                  ${q.star ? '★ 星號重點' : '☆ 加星號'}
+                </button>
+              </div>
+
+              <p class="mt-4 text-base sm:text-lg font-medium text-slate-900 leading-relaxed whitespace-pre-line">${escapeHtml(q.prompt)}</p>
+
+              <div class="mt-4 space-y-2.5">
+                ${buttonsHtml}
+              </div>
+
+              ${instantExplainHtml}
+            </div>
+          `;
+        })
+        .join('');
+    }
+
+    function submitQuizExam() {
+      const items = getActiveQuizItems();
+      if (items.length === 0) return;
+
+      state.quiz.submitted = true;
+      stopTimer();
+
+      let correctCount = 0;
+      const wrongIdsThisRound = [];
+
+      const reviewHtml = items
+        .map((q, idx) => {
+          const picked = state.quiz.userChoices[q.id] || '';
+          const correctKey = (q.answer || '').toUpperCase();
+          const isCorrect = picked !== '' && picked === correctKey;
+
+          if (isCorrect) {
+            correctCount += 1;
+          } else {
+            wrongIdsThisRound.push(q.id);
+            // 若在交卷統一批改模式下答錯（或未答），收錄進錯題本
+            if (state.quiz.feedbackMode === 'exam') {
+              const target = state.questions.find(item => item.id === q.id);
+              if (target) {
+                target.inWrongBook = true;
+                target.wrongCount = (target.wrongCount || 0) + 1;
+              }
+            }
+          }
+
+          return `
+            <div class="p-4 rounded-xl border ${
+              isCorrect ? 'bg-emerald-50/60 border-emerald-200' : 'bg-rose-50/60 border-rose-200'
+            }">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-sm font-bold text-slate-900">
+                  第 ${idx + 1} 題（原卷第 ${escapeHtml(String(q.number || idx + 1))} 題）
+                </span>
+                <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                  isCorrect ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
+                }">
+                  ${isCorrect ? '答對 ✓' : '答錯 ✗'}
+                </span>
+              </div>
+
+              <p class="mt-2 text-sm text-slate-800 leading-relaxed whitespace-pre-line">${escapeHtml(q.prompt)}</p>
+
+              <div class="mt-2.5 flex flex-wrap gap-4 text-xs sm:text-sm">
+                <div>
+                  <span class="text-slate-500">你的選擇：</span>
+                  <span class="font-bold ${isCorrect ? 'text-emerald-700' : 'text-rose-700'}">
+                    ${picked ? `(${picked}) ${escapeHtml(q.options?.[picked] || '')}` : '未作答'}
+                  </span>
+                </div>
+                <div>
+                  <span class="text-slate-500">正確選項：</span>
+                  <span class="font-bold text-emerald-700">
+                    (${correctKey}) ${escapeHtml(q.options?.[correctKey] || '')}
+                  </span>
+                </div>
+              </div>
+
+              ${
+                q.explanation
+                  ? `<p class="mt-2 text-xs sm:text-sm text-slate-600 leading-relaxed"><span class="font-semibold">詳解：</span>${escapeHtml(q.explanation)}</p>`
+                  : ''
+              }
+            </div>
+          `;
+        })
+        .join('');
+
+      persistState();
+      refreshTopStats();
+
+      const score = items.length > 0 ? Math.round((correctCount / items.length) * 100) : 0;
+      document.getElementById('quiz-score-headline').textContent = `得分：${score} 分（答對 ${correctCount} / ${items.length} 題）`;
+      document.getElementById('quiz-score-detail').textContent = `作答用時 ${formatTime(state.quiz.elapsedSeconds)} ・ 本回錯題 ${wrongIdsThisRound.length} 題（已自動收入錯題本）`;
+      document.getElementById('quiz-review-list').innerHTML = reviewHtml;
+      document.getElementById('quiz-result-panel').classList.remove('hidden');
+
+      const retryWrongBtn = document.getElementById('btn-retry-wrong-only');
+      if (retryWrongBtn) {
+        retryWrongBtn.disabled = wrongIdsThisRound.length === 0;
+        retryWrongBtn.classList.toggle('opacity-40', wrongIdsThisRound.length === 0);
+        retryWrongBtn.onclick = () => {
+          startRandomQuiz(wrongIdsThisRound, `本回錯題重考（共 ${wrongIdsThisRound.length} 題）`);
+        };
+      }
+
+      renderQuizView();
+      document.getElementById('quiz-result-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      notify(`交卷完成！得分 ${score} 分（答對 ${correctCount} / ${items.length} 題）`, 'success');
+    }
+
+    /**
+     * ============================================================================
+     * 分頁 ③：錯題本與星號重點
+     * ============================================================================
+     */
+
+    function renderWrongAndStarBook() {
+      const listEl = document.getElementById('wrong-book-list');
+      if (!listEl) return;
+
+      document.querySelectorAll('.wrong-filter-btn').forEach(btn => {
+        const active = btn.dataset.wrongFilter === state.wrongSubFilter;
+        btn.className = active
+          ? 'wrong-filter-btn px-3 py-1.5 rounded-lg font-semibold bg-white text-teal-800 shadow-sm transition'
+          : 'wrong-filter-btn px-3 py-1.5 rounded-lg font-medium text-slate-600 hover:text-slate-900 transition';
+      });
+
+      const items = [...state.questions]
+        .sort((a, b) => (Number(a.number) || 0) - (Number(b.number) || 0))
+        .filter(q => {
+          if (state.wrongSubFilter === 'WRONG_ONLY') return Boolean(q.inWrongBook);
+          if (state.wrongSubFilter === 'STAR_ONLY') return Boolean(q.star);
+          return Boolean(q.inWrongBook || q.star);
+        });
+
+      if (items.length === 0) {
+        listEl.innerHTML = `
+          <div class="bg-white rounded-2xl border border-stone-200 p-10 text-center space-y-2">
+            <p class="text-base font-semibold text-slate-700">目前沒有符合的錯題或星號重點題</p>
+            <p class="text-sm text-slate-500">在「隨機 10 題練習」答錯的題目，或在「查看所有題目」加星號的題目都會顯示於此。</p>
+          </div>
+        `;
+        return;
+      }
+
+      listEl.innerHTML = items
+        .map((q, idx) => renderMcqReadCard(q, idx, { alwaysReveal: true, showRemoveWrongBtn: true }))
+        .join('');
+    }
+
+    /**
+     * ============================================================================
+     * 分頁 ④：智慧選擇題辨識引擎（嚴格保留 PDF 原始選擇題結構）
+     * ============================================================================
+     */
+
+    async function extractPdfFileText(file) {
+      if (!file) return;
+      const banner = document.getElementById('pdf-parse-banner');
+      const uploadLabel = document.getElementById('pdf-upload-label');
+      const sourceInput = document.getElementById('import-source-name');
+      const rawTextarea = document.getElementById('raw-pdf-textarea');
+
+      if (!window.pdfjsLib) {
+        notify('PDF.js 尚未載入完成，請直接貼上題目文字', 'warning');
+        return;
+      }
+
+      try {
+        uploadLabel.textContent = `已載入檔案：${file.name}`;
+        sourceInput.value = file.name.replace(/\.pdf$/i, '');
+        banner.classList.remove('hidden');
+        banner.textContent = '正在讀取 PDF 頁面與座標排版...';
+
+        const buffer = await file.arrayBuffer();
+        const pdfDoc = await window.pdfjsLib.getDocument({ data: buffer }).promise;
+        const totalPages = pdfDoc.numPages;
+        const pagesText = [];
+
+        for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
+          banner.textContent = `正在解析第 ${pageNum} / ${totalPages} 頁...`;
+          const page = await pdfDoc.getPage(pageNum);
+          const content = await page.getTextContent();
+
+          // 依據 Y 座標還原原始換行，避免把跨行題幹或選項全部黏成一團
+          let lastY = null;
+          let currentLine = '';
+          const lines = [];
+
+          for (const item of content.items) {
+            const str = item.str;
+            if (!str) continue;
+            const y = item.transform ? item.transform[5] : null;
+            if (lastY !== null && y !== null && Math.abs(y - lastY) > 5) {
+              if (currentLine.trim()) lines.push(currentLine.trim());
+              currentLine = str;
+            } else {
+              currentLine += (currentLine && !currentLine.endsWith(' ') && !str.startsWith(' ') ? ' ' : '') + str;
+            }
+            if (y !== null) lastY = y;
+          }
+          if (currentLine.trim()) lines.push(currentLine.trim());
+
+          pagesText.push(`=== 第 ${pageNum} 頁 ===\n${lines.join('\n')}`);
+        }
+
+        const fullRawText = pagesText.join('\n\n');
+        rawTextarea.value = fullRawText;
+
+        // 自動執行選擇題解析並顯示於右側微調區
+        const parsed = parseMcqFromRawText(fullRawText, sourceInput.value);
+        state.parsedDraft = parsed;
+        renderParsedPreviewList();
+
+        banner.textContent = `PDF 解析完成（共 ${totalPages} 頁），成功辨識出 ${parsed.length} 題選擇題。請在下方右欄確認無誤後點擊「確認匯入至題庫」。`;
+        notify(`已從 PDF 辨識出 ${parsed.length} 題選擇題`, 'success');
+      } catch (err) {
+        console.error('PDF 解析失敗：', err);
+        banner.classList.remove('hidden');
+        banner.textContent = 'PDF 解析發生錯誤（可能為掃描圖片型 PDF 或加密檔案）。您仍可從 PDF 複製文字貼至下方左欄進行解析。';
+        notify('PDF 讀取失敗，請嘗試貼上純文字解析', 'error');
+      }
+    }
+
+    /**
+     * 智慧選擇題辨識引擎：
+     * 1. 支援題號：1. / 1、 / 1) / (1) / 第1題 / Q1. / (A) 1.
+     * 2. 支援選項：(A)(B)(C)(D) / A. B. C. D. / A、B、C、D / ① ② ③ ④（單行或跨行完整保留原字）
+     * 3. 支援答案與詳解：題幹前括號 (A) 1.、題尾「答案：A」「正解：(B)」「Ans: C」、詳解「解析：」「詳解：」
+     * 4. 支援卷末集中解答自動配對（如「解答：1.A 2.C 3.(B)...」）
+     */
+    function parseMcqFromRawText(rawText, sourceName = '上傳的 PDF 考卷') {
+      const text = String(rawText || '').replace(/\r\n/g, '\n').trim();
+      if (!text) return [];
+
+      // 先擷取卷末集中解答表（例如：解答：1.A 2.C 或 1.(A) 2.(B)）
+      const answerKeyMap = {};
+      const lines = text.split('\n');
+      const bodyLines = [];
+      let inAnswerSection = false;
+
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line) continue;
+
+        // 偵測「標準答案」「參考答案」「解答表」獨立區塊
+        if (/^(?:標準答案|參考答案|解答|答案一覽|Answer\s*Key)\s*[:：]?\s*$/i.test(line)) {
+          inAnswerSection = true;
+          continue;
+        }
+
+        // 若單行包含多組「題號+答案」（例如：1.A 2.C 3.B 4.D 或 1.(A) 2.(B)）
+        const multiAnsMatches = [...line.matchAll(/(?:^|\s|\()(\d{1,3})\s*[\.、．\)）:：]?\s*[\(\[（]?([A-Da-d])[\)\]）]?(?=\s|$|\d)/g)];
+        if (inAnswerSection || multiAnsMatches.length >= 3) {
+          for (const m of multiAnsMatches) {
+            answerKeyMap[Number(m[1])] = m[2].toUpperCase();
+          }
+          continue;
+        }
+
+        bodyLines.push(line);
+      }
+
+      // 逐行切分各題選擇題
+      let currentPage = 1;
+      const rawBlocks = [];
+      let currentBlock = null;
+
+      // 題號開頭正則：支援「(A) 1. 題幹」「1. 題幹」「1、題幹」「(1) 題幹」「第1題 題幹」「Q1. 題幹」
+      const qStartRegex = /^(?:[\(\[（]\s*([A-Da-d])\s*[\)\]）]\s*)?(?:第\s*(\d{1,3})\s*題|Q\s*(\d{1,3})\s*[\.、．\)）:：]?|\(\s*(\d{1,3})\s*\)|（\s*(\d{1,3})\s*）|(\d{1,3})\s*[\.、．\)）])\s*(.*)$/i;
+
+      for (const line of bodyLines) {
+        const pageHeader = line.match(/^===\s*第\s*(\d+)\s*頁\s*===$/);
+        if (pageHeader) {
+          currentPage = Number(pageHeader[1]);
+          continue;
+        }
+
+        const m = line.match(qStartRegex);
+        if (m) {
+          if (currentBlock) rawBlocks.push(currentBlock);
+          const preAns = m[1] ? m[1].toUpperCase() : '';
+          const qNum = Number(m[2] || m[3] || m[4] || m[5] || m[6]);
+          const rest = (m[7] || '').trim();
+          currentBlock = {
+            number: qNum,
+            preAnswer: preAns,
+            page: currentPage,
+            lines: rest ? [rest] : []
+          };
+        } else if (currentBlock) {
+          currentBlock.lines.push(line);
+        }
+      }
+      if (currentBlock) rawBlocks.push(currentBlock);
+
+      // 解析每一個題目區塊的題幹、選項 (A)(B)(C)(D)、答案與詳解
+      const results = rawBlocks.map((blk, index) => {
+        let blockText = blk.lines.join('\n').trim();
+        let inlineAnswer = blk.preAnswer || '';
+        let explanation = '';
+
+        // 1. 擷取詳解（解析： / 詳解：）
+        const expMatch = blockText.match(/(?:^|\n)\s*(?:解析|詳解)\s*[:：]\s*([\s\S]*)$/i);
+        if (expMatch) {
+          explanation = expMatch[1].trim();
+          blockText = blockText.slice(0, expMatch.index).trim();
+        }
+
+        // 2. 擷取題尾答案（答案：A / 正解：(B) / Ans: C）
+        const tailAnsMatch = blockText.match(/(?:^|\n|\s)(?:正確答案|標準答案|正解|答案|Ans)\s*[:：]?\s*[\(\[（]?([A-Da-d])[\)\]）]?\s*$/i);
+        if (tailAnsMatch) {
+          if (!inlineAnswer) inlineAnswer = tailAnsMatch[1].toUpperCase();
+          blockText = blockText.slice(0, tailAnsMatch.index).trim();
+        }
+
+        // 3. 擷取選項（支援 (A) / A. / A、 / ①②③④，保留原始文字絕不改寫）
+        const normalizedForOpts = blockText
+          .replace(/①/g, '(A) ')
+          .replace(/②/g, '(B) ')
+          .replace(/③/g, '(C) ')
+          .replace(/④/g, '(D) ');
+
+        // 尋找 A, B, C, D 選項標記位置
+        const optMarkerRegex = /(?:^|\s)[\(\[（]([A-Da-d])[\)\]）]\s*|(?:^|\n)\s*([A-Da-d])[\.．、\)）]\s*/g;
+        const markers = [];
+        let match;
+        while ((match = optMarkerRegex.exec(normalizedForOpts)) !== null) {
+          const letter = (match[1] || match[2]).toUpperCase();
+          markers.push({
+            letter,
+            start: match.index,
+            contentStart: match.index + match[0].length
+          });
+        }
+
+        let prompt = normalizedForOpts;
+        const options = { A: '', B: '', C: '', D: '' };
+
+        if (markers.length >= 2) {
+          prompt = normalizedForOpts.slice(0, markers[0].start).trim();
+          for (let i = 0; i < markers.length; i++) {
+            const cur = markers[i];
+            const next = markers[i + 1];
+            const rawOptVal = normalizedForOpts
+              .slice(cur.contentStart, next ? next.start : normalizedForOpts.length)
+              .trim();
+            if (options[cur.letter] !== undefined && !options[cur.letter]) {
+              options[cur.letter] = rawOptVal;
+            }
+          }
+        }
+
+        const finalAnswer = inlineAnswer || answerKeyMap[blk.number] || 'A';
+
+        return {
+          id: `mcq-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 6)}`,
+          number: blk.number || index + 1,
+          prompt,
+          options,
+          answer: finalAnswer,
+          explanation,
+          source: sourceName || '上傳的 PDF 考卷',
+          page: blk.page || 1,
+          isDemo: false,
+          star: false,
+          wrongCount: 0,
+          inWrongBook: false
+        };
+      });
+
+      return results;
+    }
+
+    /**
+     * 渲染右側「辨識出的選擇題預覽（可逐題微調）」
+     */
+    function renderParsedPreviewList() {
+      const container = document.getElementById('parsed-preview-list');
+      const titleEl = document.getElementById('preview-parsed-title');
+      if (!container || !titleEl) return;
+
+      titleEl.textContent = `辨識出的選擇題預覽（${state.parsedDraft.length} 題）`;
+
+      if (state.parsedDraft.length === 0) {
+        container.innerHTML = `
+          <div class="border border-dashed border-stone-200 rounded-xl p-8 text-center text-xs sm:text-sm text-slate-500">
+            尚未有解析預覽題目。請在上方上傳 PDF 考卷，或在左側貼上選擇題文字後點擊「重新解析左側原始文字」。
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = state.parsedDraft
+        .map(
+          (item, idx) => `
+          <div class="p-4 rounded-xl bg-stone-50 border border-stone-200 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="text-xs font-bold text-teal-800 bg-teal-100 px-2 py-0.5 rounded">原卷題號</span>
+                <input type="number" min="1" value="${escapeHtml(String(item.number || idx + 1))}" onchange="updateDraftField(${idx}, 'number', Number(this.value))" class="w-16 px-2 py-1 rounded-lg bg-white border border-stone-200 text-xs font-semibold" />
+              </div>
+
+              <div class="flex items-center gap-1.5">
+                ${
+                  idx > 0
+                    ? `<button type="button" onclick="mergeDraftWithPrevious(${idx})" class="px-2.5 py-1 rounded-lg bg-white border border-stone-200 text-xs text-slate-600 hover:bg-stone-100 transition" title="若此題其實是上一題被誤拆的段落，可合併回上一題">
+                        ↑ 併入上一題
+                       </button>`
+                    : ''
+                }
+                <button type="button" onclick="removeDraftItem(${idx})" class="px-2.5 py-1 rounded-lg bg-white border border-rose-200 text-xs text-rose-600 hover:bg-rose-50 transition">
+                  刪除此題
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">題幹（保留原始文字）</label>
+              <textarea rows="2" onchange="updateDraftField(${idx}, 'prompt', this.value)" class="w-full p-2.5 rounded-lg bg-white border border-stone-200 text-xs sm:text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-teal-600">${escapeHtml(item.prompt)}</textarea>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              ${['A', 'B', 'C', 'D']
+                .map(
+                  optKey => `
+                  <div class="flex items-center gap-1.5">
+                    <span class="text-xs font-bold text-slate-600 w-6 shrink-0">(${optKey})</span>
+                    <input type="text" value="${escapeHtml(item.options?.[optKey] || '')}" onchange="updateDraftOption(${idx}, '${optKey}', this.value)" placeholder="選項 ${optKey}" class="flex-1 px-2.5 py-1.5 rounded-lg bg-white border border-stone-200 text-xs focus:outline-none focus:ring-2 focus:ring-teal-600" />
+                  </div>
+                `
+                )
+                .join('')}
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">正確選項</label>
+                <select onchange="updateDraftField(${idx}, 'answer', this.value)" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-stone-200 text-xs font-bold text-emerald-800">
+                  ${['A', 'B', 'C', 'D']
+                    .map(k => `<option value="${k}" ${(item.answer || '').toUpperCase() === k ? 'selected' : ''}>(${k})</option>`)
+                    .join('')}
+                </select>
+              </div>
+              <div class="sm:col-span-2">
+                <label class="block text-xs font-semibold text-slate-600 mb-1">詳解（選填）</label>
+                <input type="text" value="${escapeHtml(item.explanation || '')}" onchange="updateDraftField(${idx}, 'explanation', this.value)" placeholder="保留 PDF 詳解或補充筆記..." class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-stone-200 text-xs" />
+              </div>
+            </div>
+          </div>
+        `
+        )
+        .join('');
+    }
+
+    function updateDraftField(idx, field, value) {
+      if (!state.parsedDraft[idx]) return;
+      state.parsedDraft[idx][field] = value;
+    }
+
+    function updateDraftOption(idx, optKey, value) {
+      if (!state.parsedDraft[idx]) return;
+      if (!state.parsedDraft[idx].options) state.parsedDraft[idx].options = {};
+      state.parsedDraft[idx].options[optKey] = value;
+    }
+
+    function removeDraftItem(idx) {
+      state.parsedDraft.splice(idx, 1);
+      renderParsedPreviewList();
+    }
+
+    function mergeDraftWithPrevious(idx) {
+      if (idx <= 0 || !state.parsedDraft[idx] || !state.parsedDraft[idx - 1]) return;
+      const prev = state.parsedDraft[idx - 1];
+      const cur = state.parsedDraft[idx];
+      prev.prompt = `${prev.prompt}\n${cur.prompt}`.trim();
+      for (const k of ['A', 'B', 'C', 'D']) {
+        if (!prev.options[k] && cur.options?.[k]) {
+          prev.options[k] = cur.options[k];
+        }
+      }
+      if (!prev.explanation && cur.explanation) {
+        prev.explanation = cur.explanation;
+      }
+      state.parsedDraft.splice(idx, 1);
+      renderParsedPreviewList();
+      notify('已合併至上一題', 'info');
+    }
+
+    function commitParsedToBank() {
+      if (state.parsedDraft.length === 0) {
+        notify('目前預覽區沒有可匯入的選擇題', 'warning');
+        return;
+      }
+
+      const mode = document.getElementById('import-merge-mode')?.value || 'REPLACE';
+      const sourceName = (document.getElementById('import-source-name')?.value || '').trim() || '上傳的 PDF 考卷';
+
+      const prepared = state.parsedDraft.map((item, i) => ({
+        ...item,
+        id: item.id || `mcq-${Date.now()}-${i}`,
+        source: sourceName,
+        isDemo: false
+      }));
+
+      if (mode === 'REPLACE') {
+        state.questions = prepared;
+      } else {
+        // 若現有題庫只有示範題庫，合併時自動清掉示範題庫，避免混雜
+        const nonDemo = state.questions.filter(q => !q.isDemo);
+        state.questions = [...nonDemo, ...prepared];
+      }
+
+      state.quiz.activeIds = [];
+      persistState();
+      refreshTopStats();
+      notify(`成功匯入 ${prepared.length} 題選擇題至題庫！`, 'success');
+      switchTab('all');
+    }
+
+    /**
+     * 匯出 / 匯入 JSON 備份
+     */
+    function exportBankAsJson() {
+      const payload = {
+        format: 'pdf-mcq-strict-bank-v1',
+        exportedAt: new Date().toISOString(),
+        questions: state.questions
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `PDF選擇題庫備份_${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      notify('已下載 JSON 選擇題庫備份', 'success');
+    }
+
+    async function importBankFromJson(file) {
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const data = JSON.parse(text);
+        const list = Array.isArray(data) ? data : Array.isArray(data.questions) ? data.questions : null;
+        if (!list) {
+          notify('JSON 檔案格式不正確', 'error');
+          return;
+        }
+        state.questions = list;
+        state.quiz.activeIds = [];
+        persistState();
+        refreshTopStats();
+        notify(`成功載入 ${list.length} 題選擇題`, 'success');
+        switchTab('all');
+      } catch (err) {
+        console.error('匯入 JSON 失敗：', err);
+        notify('讀取 JSON 檔案失敗，請確認檔案格式', 'error');
+      }
+    }
+
+    /**
+     * 綁定所有 UI 事件
+     */
+    function bindAllEvents() {
+      // 四大分頁
+      document.querySelectorAll('.nav-tab').forEach(btn => {
+        btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+      });
+
+      // 示範題庫橫幅按鈕
+      document.getElementById('btn-banner-go-import')?.addEventListener('click', () => switchTab('import'));
+      document.getElementById('btn-banner-clear-demo')?.addEventListener('click', clearDemoQuestions);
+      document.getElementById('btn-clear-demo-only')?.addEventListener('click', clearDemoQuestions);
+
+      // 分頁 ①：篩選與控制
+      document.getElementById('search-input')?.addEventListener('input', renderAllQuestions);
+      document.getElementById('filter-source')?.addEventListener('change', renderAllQuestions);
+      document.getElementById('filter-status')?.addEventListener('change', renderAllQuestions);
+
+      document.getElementById('btn-toggle-all-answers')?.addEventListener('click', () => {
+        state.showAllAnswers = !state.showAllAnswers;
+        renderAllQuestions();
+      });
+
+      document.getElementById('btn-quick-start-10')?.addEventListener('click', () => {
+        switchTab('quiz');
+        startRandomQuiz();
+      });
+
+      // 分頁 ②：測驗控制
+      document.getElementById('btn-feedback-instant')?.addEventListener('click', () => {
+        state.quiz.feedbackMode = 'instant';
+        persistState();
+        renderQuizView();
+      });
+
+      document.getElementById('btn-feedback-exam')?.addEventListener('click', () => {
+        state.quiz.feedbackMode = 'exam';
+        persistState();
+        renderQuizView();
+      });
+
+      document.getElementById('btn-redraw-quiz')?.addEventListener('click', () => {
+        startRandomQuiz();
+        notify('已重新隨機抽取選擇題', 'info');
+      });
+
+      document.getElementById('quiz-count-select')?.addEventListener('change', () => {
+        startRandomQuiz();
+      });
+
+      document.getElementById('btn-submit-quiz')?.addEventListener('click', submitQuizExam);
+      document.getElementById('btn-draw-next-10')?.addEventListener('click', () => startRandomQuiz());
+
+      // 分頁 ③：錯題本篩選與練習
+      document.querySelectorAll('.wrong-filter-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.wrongSubFilter = btn.dataset.wrongFilter;
+          renderWrongAndStarBook();
+        });
+      });
+
+      document.getElementById('btn-practice-wrong-book')?.addEventListener('click', () => {
+        const wrongIds = state.questions.filter(q => q.inWrongBook).map(q => q.id);
+        if (wrongIds.length === 0) {
+          notify('目前錯題本內沒有題目', 'warning');
+          return;
+        }
+        switchTab('quiz');
+        startRandomQuiz(wrongIds, `錯題本隨機練習（共 ${wrongIds.length} 題錯題）`);
+      });
+
+      // 分頁 ④：PDF 上傳與拖曳
+      const pdfInput = document.getElementById('input-pdf-file');
+      const dropzone = document.getElementById('pdf-dropzone');
+
+      pdfInput?.addEventListener('change', e => {
+        const file = e.target.files?.[0];
+        if (file) extractPdfFileText(file);
+        e.target.value = '';
+      });
+
+      dropzone?.addEventListener('dragover', e => {
+        e.preventDefault();
+        dropzone.classList.add('border-teal-600', 'bg-teal-50/40');
+      });
+      dropzone?.addEventListener('dragleave', () => {
+        dropzone.classList.remove('border-teal-600', 'bg-teal-50/40');
+      });
+      dropzone?.addEventListener('drop', e => {
+        e.preventDefault();
+        dropzone.classList.remove('border-teal-600', 'bg-teal-50/40');
+        const file = e.dataTransfer?.files?.[0];
+        if (file) extractPdfFileText(file);
+      });
+
+      // 填入考卷範例純文字
+      document.getElementById('btn-fill-sample-raw')?.addEventListener('click', () => {
+        document.getElementById('raw-pdf-textarea').value = `=== 第 1 頁 ===
+1. 在電腦網路 OSI 七層參考模型中，負責路徑選擇（Routing）與邏輯定址（IP Address）的是哪一層？
+(A) 資料連結層（Data Link Layer）
+(B) 網路層（Network Layer）
+(C) 傳輸層（Transport Layer）
+(D) 會議層（Session Layer）
+
+2. 下列哪一種資料結構最適合用來實作「函式呼叫堆疊（Call Stack）」？
+(A) 佇列（Queue）
+(B) 堆疊（Stack）
+(C) 雜湊表（Hash Table）
+(D) 最小堆積（Min-Heap）
+
+解答：
+1. B 2. B`;
+        notify('已填入考卷純文字範例（含卷末集中解答）', 'info');
+      });
+
+      // 重新解析左側原始文字
+      document.getElementById('btn-run-parser')?.addEventListener('click', () => {
+        const raw = document.getElementById('raw-pdf-textarea')?.value || '';
+        const srcName = (document.getElementById('import-source-name')?.value || '').trim() || '上傳的 PDF 考卷';
+        const parsed = parseMcqFromRawText(raw, srcName);
+        state.parsedDraft = parsed;
+        renderParsedPreviewList();
+        if (parsed.length === 0) {
+          notify('未能辨識出選擇題，請確認文字內包含題號（如 1.）與選項（如 (A) 或 A.）', 'warning');
+        } else {
+          notify(`辨識出 ${parsed.length} 題選擇題，請確認右側預覽內容`, 'success');
+        }
+      });
+
+      // 新增空白選擇題到預覽列
+      document.getElementById('btn-add-blank-preview')?.addEventListener('click', () => {
+        const nextNum = state.parsedDraft.length > 0
+          ? Math.max(...state.parsedDraft.map(d => Number(d.number) || 0)) + 1
+          : 1;
+        state.parsedDraft.push({
+          id: `mcq-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          number: nextNum,
+          prompt: '',
+          options: { A: '', B: '', C: '', D: '' },
+          answer: 'A',
+          explanation: '',
+          source: (document.getElementById('import-source-name')?.value || '').trim() || '手動新增選擇題',
+          page: 1,
+          isDemo: false,
+          star: false,
+          wrongCount: 0,
+          inWrongBook: false
+        });
+        renderParsedPreviewList();
+      });
+
+      // 確認匯入至題庫
+      document.getElementById('btn-commit-parsed')?.addEventListener('click', commitParsedToBank);
+
+      // JSON 匯出與匯入
+      document.getElementById('btn-export-json')?.addEventListener('click', exportBankAsJson);
+      document.getElementById('input-import-json')?.addEventListener('change', e => {
+        const file = e.target.files?.[0];
+        if (file) importBankFromJson(file);
+        e.target.value = '';
+      });
+
+      // 清空全部題庫（兩段式確認）
+      document.getElementById('btn-clear-all-bank')?.addEventListener('click', e => {
+        const btn = e.currentTarget;
+        if (!confirmClearAllFlag) {
+          confirmClearAllFlag = true;
+          btn.textContent = '再點一次確認清空全部';
+          btn.classList.add('bg-rose-600', 'text-white');
+          setTimeout(() => {
+            confirmClearAllFlag = false;
+            btn.textContent = '清空全部題庫';
+            btn.classList.remove('bg-rose-600', 'text-white');
+          }, 3000);
+          return;
+        }
+        confirmClearAllFlag = false;
+        btn.textContent = '清空全部題庫';
+        btn.classList.remove('bg-rose-600', 'text-white');
+        state.questions = [];
+        state.quiz.activeIds = [];
+        persistState();
+        refreshTopStats();
+        renderAllQuestions();
+        notify('已清空全部題庫', 'success');
+      });
+    }
+
+    function initApp() {
+      restoreState();
+      bindAllEvents();
+      refreshTopStats();
+      switchTab('all');
+    }
+
+    document.addEventListener('DOMContentLoaded', initApp);
+  </script>
+</body>
+</html>
